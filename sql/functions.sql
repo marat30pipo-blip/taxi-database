@@ -53,3 +53,57 @@ AS $$
     GROUP BY d.driver_id, d.full_name
     ORDER BY completed_trips DESC, d.driver_id;
 $$;
+
+CREATE OR REPLACE FUNCTION taxi.assign_trip(
+    p_trip_id integer,
+    p_driver_id integer,
+    p_car_id integer
+)
+RETURNS integer
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_status_id smallint;
+    v_trip_tariff_id integer;
+    v_car_tariff_id integer;
+BEGIN
+    SELECT t.status_id, t.tariff_id
+    INTO v_status_id, v_trip_tariff_id
+    FROM taxi.trips AS t
+    WHERE t.trip_id = p_trip_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Заказ №% не найден', p_trip_id;
+    END IF;
+
+    IF v_status_id <> 1 THEN
+        RAISE EXCEPTION 'Назначить водителя можно только на новый заказ';
+    END IF;
+
+    SELECT c.tariff_id
+    INTO v_car_tariff_id
+    FROM taxi.driver_cars AS dc
+    JOIN taxi.cars AS c ON c.car_id = dc.car_id
+    WHERE dc.driver_id = p_driver_id
+      AND dc.car_id = p_car_id
+    FOR SHARE OF c;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'У водителя №% нет допуска к автомобилю №%',
+            p_driver_id, p_car_id;
+    END IF;
+
+    IF v_car_tariff_id <> v_trip_tariff_id THEN
+        RAISE EXCEPTION 'Тариф автомобиля не совпадает с тарифом заказа';
+    END IF;
+
+    UPDATE taxi.trips
+    SET driver_id = p_driver_id,
+        car_id = p_car_id,
+        status_id = 2
+    WHERE trip_id = p_trip_id;
+
+    RETURN p_trip_id;
+END;
+$$;
