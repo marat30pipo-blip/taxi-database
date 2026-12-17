@@ -107,3 +107,68 @@ BEGIN
     RETURN p_trip_id;
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION taxi.finish_trip(
+    p_trip_id integer,
+    p_driver_id integer,
+    p_distance_km numeric
+)
+RETURNS numeric
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_final_amount numeric;
+BEGIN
+    UPDATE taxi.trips AS t
+    SET distance_km = p_distance_km,
+        final_amount = taxi.calculate_trip_fare(t.tariff_id, p_distance_km),
+        status_id = 4
+    WHERE t.trip_id = p_trip_id
+      AND t.driver_id = p_driver_id
+      AND t.status_id = 3
+    RETURNING t.final_amount INTO v_final_amount;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION
+            'Завершить поездку в статусе «В пути» может назначенный водитель';
+    END IF;
+
+    RETURN v_final_amount;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION taxi.cancel_trip(
+    p_trip_id integer,
+    p_actor_type text,
+    p_actor_id integer
+)
+RETURNS integer
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_actor_type IS NULL OR p_actor_type NOT IN ('customer', 'driver') THEN
+        RAISE EXCEPTION 'Укажите тип участника: customer или driver';
+    END IF;
+
+    UPDATE taxi.trips AS t
+    SET status_id = 5
+    WHERE t.trip_id = p_trip_id
+      AND (
+          (p_actor_type = 'customer'
+           AND t.customer_id = p_actor_id
+           AND t.status_id IN (1, 2))
+          OR
+          (p_actor_type = 'driver'
+           AND t.driver_id = p_actor_id
+           AND t.status_id = 2)
+      );
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION
+            'Отмена заказа №% недоступна для указанного участника или статуса',
+            p_trip_id;
+    END IF;
+
+    RETURN p_trip_id;
+END;
+$$;
