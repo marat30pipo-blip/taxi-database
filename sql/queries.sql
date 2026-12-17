@@ -224,3 +224,16 @@ JOIN taxi.payments AS p ON p.trip_id = t.trip_id;
 SELECT *
 FROM taxi.v_paid_trip_details
 WHERE trip_id = 101;
+
+
+-- 16. Сколько заказов у каждого клиента и какова средняя стоимость завершённой поездки?
+SELECT
+    c.customer_id,
+    c.full_name,
+    COUNT(t.trip_id) AS trip_count,
+    ROUND(AVG(t.final_amount) FILTER (WHERE t.status_id = 4), 2)
+        AS average_completed_fare
+FROM taxi.customers AS c
+LEFT JOIN taxi.trips AS t ON t.customer_id = c.customer_id
+GROUP BY c.customer_id, c.full_name
+ORDER BY trip_count, c.customer_id;
