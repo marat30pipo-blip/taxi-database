@@ -98,7 +98,19 @@ CREATE TABLE taxi.trips (
         ON DELETE RESTRICT ON UPDATE NO ACTION,
 
     CONSTRAINT trips_driver_car_together_check
-        CHECK ((driver_id IS NULL) = (car_id IS NULL))
+        CHECK ((driver_id IS NULL) = (car_id IS NULL)),
+
+    CONSTRAINT trips_assignment_required_check
+        CHECK (
+            status_id NOT IN (2, 3, 4)
+            OR (driver_id IS NOT NULL AND car_id IS NOT NULL)
+        ),
+
+    CONSTRAINT trips_completion_data_check
+        CHECK (
+            status_id <> 4
+            OR (distance_km IS NOT NULL AND final_amount IS NOT NULL)
+        )
 );
 
 CREATE TABLE taxi.payments (

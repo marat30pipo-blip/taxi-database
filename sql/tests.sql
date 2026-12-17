@@ -25,6 +25,13 @@ FROM taxi.trip_status_history
 WHERE trip_id = 221
 ORDER BY history_id;
 
+-- Проверяем штатное завершение: статус 4, 8 км и стоимость 350.00.
+SELECT taxi.finish_trip(221, 1, 8);
+
+SELECT trip_id, status_id, distance_km, final_amount
+FROM taxi.trips
+WHERE trip_id = 221;
+
 ROLLBACK;
 
 
@@ -76,3 +83,30 @@ ROLLBACK;
 
 -- Проверяем, что платёж не появился.
 -- SELECT * FROM taxi.payments WHERE trip_id = 211;
+
+-- 7. Назначение без указания водителя и машины.
+-- Ожидаем нарушение ограничения trips_assignment_required_check.
+-- UPDATE taxi.trips
+-- SET status_id = 2
+-- WHERE trip_id = 221;
+
+
+-- 8. Завершение поездки без указания расстояния и стоимости.
+-- Заказ №241 на чистых демоданных имеет статус «В пути».
+-- Ожидаем нарушение ограничения trips_completion_data_check.
+-- UPDATE taxi.trips
+-- SET status_id = 4
+-- WHERE trip_id = 241;
+
+
+-- 9. Попытка изменить стоимость уже оплаченного заказа.
+-- Ожидаем: «Расстояние и стоимость завершённого заказа №101 менять нельзя».
+-- UPDATE taxi.trips
+-- SET final_amount = final_amount + 1
+-- WHERE trip_id = 101;
+
+-- После ошибки обе суммы по-прежнему совпадают.
+-- SELECT t.trip_id, t.final_amount, p.amount
+-- FROM taxi.trips AS t
+-- JOIN taxi.payments AS p ON p.trip_id = t.trip_id
+-- WHERE t.trip_id = 101;

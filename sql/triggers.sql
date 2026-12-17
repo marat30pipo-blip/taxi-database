@@ -3,6 +3,14 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    IF OLD.status_id = 4
+       AND (NEW.distance_km, NEW.final_amount)
+           IS DISTINCT FROM (OLD.distance_km, OLD.final_amount) THEN
+        RAISE EXCEPTION
+            'Расстояние и стоимость завершённого заказа №% менять нельзя',
+            OLD.trip_id;
+    END IF;
+
     IF NEW.status_id IS NOT DISTINCT FROM OLD.status_id THEN
         RETURN NEW;
     END IF;
@@ -23,7 +31,7 @@ END;
 $$;
 
 CREATE TRIGGER trips_check_status_transition
-BEFORE UPDATE OF status_id ON taxi.trips
+BEFORE UPDATE OF status_id, distance_km, final_amount ON taxi.trips
 FOR EACH ROW
 EXECUTE FUNCTION taxi.check_trip_status_transition();
 
