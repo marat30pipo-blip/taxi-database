@@ -123,3 +123,104 @@ FROM taxi.trips
 WHERE status_id = 4
 
 ORDER BY driver_id;
+
+-- 11. В какие дни была самая высокая доля отменённых заказов?
+WITH daily_stats AS (
+    SELECT
+        (created_at AT TIME ZONE 'Europe/Moscow')::date AS order_date,
+        COUNT(*) AS total_orders,
+        COUNT(*) FILTER (WHERE status_id = 5) AS cancelled_orders
+    FROM taxi.trips
+    GROUP BY (created_at AT TIME ZONE 'Europe/Moscow')::date
+)
+SELECT
+    order_date,
+    total_orders,
+    cancelled_orders,
+    ROUND(100.0 * cancelled_orders / total_orders, 2) AS cancellation_percent
+FROM daily_stats
+ORDER BY cancellation_percent DESC, total_orders DESC, order_date
+LIMIT 10;
+
+
+-- 12. Кто лидирует по количеству завершённых поездок в каждом тарифе?
+WITH driver_stats AS (
+    SELECT tariff_id, driver_id, COUNT(*) AS completed_trips
+    FROM taxi.trips
+    WHERE status_id = 4
+    GROUP BY tariff_id, driver_id
+),
+ranked_drivers AS (
+    SELECT
+        tariff_id,
+        driver_id,
+        completed_trips,
+        RANK() OVER (
+            PARTITION BY tariff_id
+            ORDER BY completed_trips DESC
+        ) AS place
+    FROM driver_stats
+)
+SELECT
+    tf.name AS tariff_name,
+    d.full_name AS driver_name,
+    r.completed_trips,
+    r.place
+FROM ranked_drivers AS r
+JOIN taxi.tariffs AS tf ON tf.tariff_id = r.tariff_id
+JOIN taxi.drivers AS d ON d.driver_id = r.driver_id
+WHERE r.place = 1
+ORDER BY tf.name, d.full_name, d.driver_id;
+
+
+-- 13. Как менялась накопленная выручка по месяцам?
+WITH monthly_revenue AS (
+    SELECT
+        DATE_TRUNC('month', paid_at AT TIME ZONE 'Europe/Moscow')::date
+            AS month_start,
+        SUM(amount) AS revenue
+    FROM taxi.payments
+    GROUP BY 1
+)
+SELECT
+    month_start,
+    revenue,
+    SUM(revenue) OVER (
+        ORDER BY month_start
+        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+    ) AS cumulative_revenue
+FROM monthly_revenue
+ORDER BY month_start;
+
+
+-- 14. Какие завершённые поездки пока не оплачены?
+SELECT t.trip_id, t.customer_id, t.final_amount
+FROM taxi.trips AS t
+WHERE t.status_id = 4
+  AND NOT EXISTS (
+      SELECT 1
+      FROM taxi.payments AS p
+      WHERE p.trip_id = t.trip_id
+  )
+ORDER BY t.trip_id;
+
+
+-- 15. Как посмотреть карточку оплаченной поездки по номеру заказа?
+CREATE OR REPLACE VIEW taxi.v_paid_trip_details AS
+SELECT
+    t.trip_id,
+    c.full_name AS customer_name,
+    tf.name AS tariff_name,
+    t.pickup_address,
+    t.destination_address,
+    t.payment_method,
+    p.amount AS paid_amount,
+    p.paid_at
+FROM taxi.trips AS t
+JOIN taxi.customers AS c ON c.customer_id = t.customer_id
+JOIN taxi.tariffs AS tf ON tf.tariff_id = t.tariff_id
+JOIN taxi.payments AS p ON p.trip_id = t.trip_id;
+
+SELECT *
+FROM taxi.v_paid_trip_details
+WHERE trip_id = 101;
